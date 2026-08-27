@@ -1,5 +1,42 @@
 # Pingniner Agent
-The Pingniner monitoring agent
+
+The monitoring agent for [Pingniner](https://pingniner.com) — a small, open-source
+Node.js program that collects system metrics from your servers and workstations and
+sends them to Pingniner.
+
+It is open source for one reason: this runs as root on your machines, and you should be
+able to read exactly what it does before you install it rather than take our word for it.
+Everything it collects is listed below, and the code that collects it is in
+[`agent.js`](agent.js).
+
+- **Platforms:** Linux, Windows, macOS, BSD (x64 and ARM64)
+- **Network:** outbound HTTPS to `ingest.pingniner.com` only. No inbound ports, no
+  listening sockets — machines behind NAT or a strict firewall work without any rules.
+- **Dependencies:** none to install. The installer downloads its own Node runtime, so
+  nothing else on the system is touched.
+- **Documentation:** [docs.pingniner.com/agent.html](https://docs.pingniner.com/agent.html)
+
+## What it collects
+
+Metrics are gathered with the open-source
+[systeminformation](https://github.com/sebhildebrandt/systeminformation) library.
+
+**Inventory**, collected periodically: system manufacturer, model, serial and UUID; BIOS,
+baseboard and chassis; operating system and kernel; CPU; graphics; memory modules; physical
+disks and block devices; network interfaces; battery; logged-in users; printers, USB, audio,
+Bluetooth and Wi-Fi devices.
+
+**Live metrics**, every minute for servers and every hour for workstations: CPU load broken
+down by type, CPU and chipset temperature, memory and swap, filesystem usage per mount, disk
+I/O, network throughput per interface, internet latency, running services, process count and
+Docker containers.
+
+**It does not** read file contents, filenames, environment variables, configuration files,
+database contents, application logs, keystrokes, screen contents or browser activity. It
+reads system-level metrics and hardware inventory, nothing else.
+
+Some of this is identifying — hostnames, MAC and IP addresses, hardware serials and
+logged-in usernames. Worth knowing before a wide rollout, particularly on staff laptops.
 
 ## Build
 
@@ -42,7 +79,7 @@ To run the agent: `node build/agent.js run <key> <server/workstation>`
 ### One-line Install & Initialize
 
 > The installer will automatically download a nodejs binary, the agent and will run the initialization
-> All files will be placed in \opt\pingniner or C:\Program Files\Pingniner for windows.
+> All files will be placed in /opt/pingniner, or C:\Program Files\Pingniner on Windows.
 
 On Linux/BSD/MacOS: 
 ```
@@ -70,7 +107,7 @@ sudo /opt/pingniner/node /opt/pingniner/agent.js init <key> <server/workstation>
 
 On Windows (elevated Command Prompt or PowerShell):  
 ```
-agent.exe init <gateway> <key> <server/workstation>
+& "C:\Program Files\Pingniner\node.exe" "C:\Program Files\Pingniner\agent.js" init <key> <server/workstation>
 ```
 
 
@@ -83,7 +120,7 @@ sudo /opt/pingniner/node /opt/pingniner/agent.js deinit
 
 On Windows:  
 ```
-agent.exe deinit
+& "C:\Program Files\Pingniner\node.exe" "C:\Program Files\Pingniner\agent.js" deinit
 ```
 
 
@@ -96,7 +133,7 @@ sudo /opt/pingniner/node /opt/pingniner/agent.js uninstall
 
 On Windows:  
 ```
-agent.exe uninstall
+& "C:\Program Files\Pingniner\node.exe" "C:\Program Files\Pingniner\agent.js" uninstall
 ```
 
 
@@ -109,7 +146,7 @@ sudo /opt/pingniner/node /opt/pingniner/agent.js update
 
 On Windows:  
 ```
-agent.exe update
+& "C:\Program Files\Pingniner\node.exe" "C:\Program Files\Pingniner\agent.js" update
 ```
 
 
@@ -122,7 +159,7 @@ sudo /opt/pingniner/node /opt/pingniner/agent.js version
 
 On Windows:  
 ```
-agent.exe version
+& "C:\Program Files\Pingniner\node.exe" "C:\Program Files\Pingniner\agent.js" version
 ```
 
 
@@ -135,7 +172,7 @@ sudo /opt/pingniner/node /opt/pingniner/agent.js paths
 
 On Windows:  
 ```
-agent.exe paths
+& "C:\Program Files\Pingniner\node.exe" "C:\Program Files\Pingniner\agent.js" paths
 ```
 
 
@@ -149,5 +186,17 @@ sudo /opt/pingniner/node /opt/pingniner/agent.js run <key> <server/workstation>
 
 On Windows  
 ```
-agent.exe run <key> <server/workstation>
+& "C:\Program Files\Pingniner\node.exe" "C:\Program Files\Pingniner\agent.js" run <key> <server/workstation>
 ```
+
+## Tests
+
+```
+npm test
+```
+
+Covers the crontab handling, which is where scheduling has historically gone wrong.
+
+## License
+
+[ISC](LICENSE), matching the `license` field this package has always declared.
