@@ -15,8 +15,15 @@ const axios = require('axios');
 const os = require('os');
 const path = require('path');
 const { exec } = require('child_process');
+const {
+    readCrontab,
+    writeCrontab,
+    hasCronEntry,
+    withoutCronEntry,
+    cronInstallFailed,
+} = require('./crontab');
 
-let agent_version = '1.3.0';
+let agent_version = '1.3.1';
 let action = process.argv[2];
 let key = process.argv[3];
 let type = process.argv[4]; // server or workstation
@@ -25,6 +32,9 @@ const scriptPath = __filename;
 const fileName = path.basename(scriptPath);
 const workingPath = __dirname;
 const platform = os.platform();
+
+
+
 
 
 async function init_stats() {
@@ -247,13 +257,45 @@ function self_update() {
 
 }
 
-function deinit() {
+/**
+ * Remove whatever schedule this agent installed.
+ *
+ * Takes a callback because uninstall() used to call this and then delete the
+ * install directory immediately. Both are asynchronous, so the directory could
+ * disappear before deinit had read config.json out of it - leaving the cron
+ * entry behind, pointing at files that no longer exist.
+ *
+ * @param {() => void} [done]
+ */
+function deinit(done) {
+    let finished = false;
+
+    const finish = () => {
+        if (finished) {
+            return;
+        }
+
+        finished = true;
+
+        console.log('Removing config...');
+        fs.unlink(workingPath + '/config.json', function () {
+            console.log('Done.');
+
+            if (done) {
+                done();
+            }
+        });
+    };
+
     if(platform == 'linux' || platform == 'freebsd' || platform == 'openbsd') {
         console.log(platform + ' detected. Removing cron job...');
 
         fs.readFile(workingPath + '/config.json', 'utf8', function (err, data) {
             if (err) {
                 console.error('Error reading config file:', err);
+                process.exitCode = 1;
+                finish();
+
                 return;
             }
             const config = JSON.parse(data);
@@ -269,16 +311,45 @@ function deinit() {
                 cron = '0 * * * * ' + nodePath + ' ' + scriptPath + ' run';
             }
 
-            exec(`crontab -l | grep -v '${cron}' | crontab -`, (error, stdout, stderr) => {
+            readCrontab((error, crontab) => {
                 if (error) {
-                    console.error(`Error removing cron job: ${error.message}`);
+                    // Deliberately writing nothing. The old pipeline fed an
+                    // empty read straight back into `crontab -`, replacing
+                    // whatever the user had with nothing at all.
+                    console.error('Could not read the crontab, so it has been left untouched: ' + error.message);
+                    process.exitCode = 1;
+                    finish();
+
                     return;
                 }
-                
-                console.log('Cron job removed successfully.');
+
+                if (!crontab.exists) {
+                    console.log('No crontab for this user. Nothing to remove.');
+                    finish();
+
+                    return;
+                }
+
+                const remaining = withoutCronEntry(crontab.lines, cron);
+
+                if (remaining.length === crontab.lines.length) {
+                    console.log('Cron job not found. Nothing to remove.');
+                    finish();
+
+                    return;
+                }
+
+                writeCrontab(remaining, (writeError) => {
+                    if (writeError) {
+                        console.error('Error removing cron job: ' + writeError.message);
+                        process.exitCode = 1;
+                    } else {
+                        console.log('Cron job removed successfully.');
+                    }
+
+                    finish();
+                });
             });
-    
-            console.log('Done.');
 
         });
 
@@ -292,13 +363,13 @@ function deinit() {
         exec('schtasks /delete /tn "Pingniner Agent" /f', (error, stdout, stderr) => {
             if (error) {
                 console.error(`Error removing task: ${error.message}`);
-                return;
+                process.exitCode = 1;
+            } else {
+                console.log('Task removed successfully.');
             }
-            
-            console.log('Task removed successfully.');
-        });
 
-        console.log('Done.');
+            finish();
+        });
     }
 
     if(platform == 'darwin') {
@@ -306,46 +377,58 @@ function deinit() {
         exec('launchctl unload /Library/LaunchDaemons/com.pingniner.agent.plist', (error, stdout, stderr) => {
             if (error) {
                 console.error(`Error unloading launch daemon: ${error.message}`);
+                process.exitCode = 1;
+                finish();
+
                 return;
             }
-            
+
             fs.unlink('/Library/LaunchDaemons/com.pingniner.agent.plist', function (err) {
                 if (err) {
                     console.error('Error removing launch daemon:', err);
+                    process.exitCode = 1;
                 } else {
                     console.log('Launch daemon removed successfully.');
                 }
+
+                finish();
             });
         });
-
-        console.log('Done.');
     }
 
-
-    console.log('Removing config...');
-    fs.unlink(workingPath + '/config.json', function (err) { });
-    console.log('Done.');
+    // Platforms with no scheduling branch above still need the config removed.
+    if(platform != 'linux' && platform != 'freebsd' && platform != 'openbsd'
+        && platform != 'win32' && platform != 'darwin') {
+        finish();
+    }
 }
 
 function uninstall() {
+	const removeFiles = () => {
+		console.log('Removing agent...');
+
+		fs.rm(workingPath, { recursive: true, force: true }, (err) => {
+			if (err) {
+				console.error('Error removing agent directory and files:', err);
+				process.exitCode = 1;
+			} else {
+				console.log('Agent directory and files removed successfully.');
+			}
+
+			console.log('Done.');
+		});
+	};
+
 	if (fs.existsSync(workingPath + '/config.json')) {
 		console.error('Deinitializing agent...');
-		deinit();
+		// Only delete the directory once the schedule is gone. Doing both at
+		// once raced, and the schedule was the half that lost.
+		deinit(removeFiles);
+
+		return;
 	}
-	
 
-	console.log('Removing agent...');
-	
-	fs.rm(workingPath, { recursive: true, force: true }, (err) => {
-		if (err) {
-			console.error('Error removing agent directory and files:', err);
-		} else {
-			console.log('Agent directory and files removed successfully.');
-		}
-	});
-
-
-	console.log('Done.');
+	removeFiles();
 }
 
 if(action == 'run') {
@@ -437,26 +520,39 @@ if(action == 'init') {
 
 
 
-            // Check if cron job already exists
-            exec('crontab -l', (error, stdout, stderr) => {
+            readCrontab((error, crontab) => {
                 if (error) {
-                    console.error(`Error checking cron jobs: ${error.message}`);
+                    cronInstallFailed('Could not read the current crontab: ' + error.message);
+
                     return;
                 }
-                
-                if (stdout.includes(cron)) {
+
+                if (hasCronEntry(crontab.lines, cron)) {
                     console.log('Cron job already exists. Skipping...');
-                } else {
-                    // Add cron job
-                    exec(`(crontab -l 2>/dev/null; echo "${cron}") | crontab -`, (error, stdout, stderr) => {
-                        if (error) {
-                            console.error(`Error adding cron job: ${error.message}`);
+
+                    return;
+                }
+
+                writeCrontab(crontab.lines.concat(cron), (writeError) => {
+                    if (writeError) {
+                        cronInstallFailed('Could not write the crontab: ' + writeError.message);
+
+                        return;
+                    }
+
+                    // Read it back. Without this the agent has no idea whether
+                    // it is actually scheduled, which is how installs came to
+                    // report success and then never run again.
+                    readCrontab((verifyError, after) => {
+                        if (verifyError || !hasCronEntry(after.lines, cron)) {
+                            cronInstallFailed('The cron job is not present after writing it.');
+
                             return;
                         }
-                        
+
                         console.log('Cron job added successfully.');
                     });
-                }
+                });
             });
 
         }

@@ -119,7 +119,30 @@ curl -L -s -o /opt/pingniner/agent.js https://github.com/pingniner/agent/release
 
 chmod +x /opt/pingniner/node
 
-/opt/pingniner/node /opt/pingniner/agent.js init "$KEY" "$TYPE"
+# Run init, showing its output and keeping a copy in the log.
+#
+# The status has to be smuggled out through a file: this is #!/bin/sh, so there
+# is no PIPESTATUS, and a pipeline's status is the last command's - tee's, which
+# is always 0. Without this the installer reported success over the top of an
+# agent that had failed to schedule itself and would never run.
+STATUS_FILE=$(mktemp)
+{ /opt/pingniner/node /opt/pingniner/agent.js init "$KEY" "$TYPE" 2>&1; echo $? > "$STATUS_FILE"; } | tee -a "$LOG"
+STATUS=$(cat "$STATUS_FILE")
+rm -f "$STATUS_FILE"
+
+if [ "$STATUS" -ne 0 ]; then
+	echo " "
+	echo "-------------------------------------"
+	echo " Installation FAILED "
+	echo "-------------------------------------"
+	echo " "
+	echo "The agent was downloaded but could not schedule itself, so it will not run."
+	echo "See $LOG for details."
+	echo " "
+	# The installer is deliberately left in place so it can be re-run once the
+	# cause is fixed, without downloading it again.
+	exit 1
+fi
 
 echo " "
 echo "-------------------------------------"
@@ -128,6 +151,6 @@ echo "-------------------------------------"
 
 
 # Attempt to delete this installer
-if [ -f $0 ]; then
-	rm -f $0
+if [ -f "$0" ]; then
+	rm -f "$0"
 fi
