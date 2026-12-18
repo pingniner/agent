@@ -22,7 +22,7 @@ const {
 const { selfUpdate } = require('./update');
 const { loadSinceLastRun } = require('./cpu');
 
-let agent_version = '1.3.1';
+let agent_version = '1.4.0';
 let action = process.argv[2];
 let key = process.argv[3];
 let type = process.argv[4]; // server or workstation
