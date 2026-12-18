@@ -20,6 +20,7 @@ const {
     cronInstallFailed,
 } = require('./crontab');
 const { selfUpdate } = require('./update');
+const { loadSinceLastRun } = require('./cpu');
 
 let agent_version = '1.3.1';
 let action = process.argv[2];
@@ -49,6 +50,15 @@ async function collect_currentLoad() {
     console.log('Collecting current load...');
 
     const currentLoad = await si.currentLoad();
+
+    // The short sample above lands on the burst every cron job causes at the
+    // top of the minute. Report the average since the previous run instead,
+    // and keep the sample only when no such average exists yet.
+    const averaged = loadSinceLastRun(workingPath + '/cpu.json');
+
+    if (averaged) {
+        Object.assign(currentLoad, averaged);
+    }
 
     return currentLoad;
 }
