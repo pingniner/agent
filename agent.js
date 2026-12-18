@@ -6,9 +6,6 @@ process.emitWarning = (msg, type, code, ctor) => {
     // Do nothing on warnings
 };
 
-// Disable SSL certificate validation
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
-
 const si = require('systeminformation');
 const fs = require('fs');
 const axios = require('axios');
@@ -22,6 +19,7 @@ const {
     withoutCronEntry,
     cronInstallFailed,
 } = require('./crontab');
+const { selfUpdate } = require('./update');
 
 let agent_version = '1.3.1';
 let action = process.argv[2];
@@ -208,30 +206,6 @@ function run(collectAll = true) {
 					uninstall();
 				}
 
-				if(response.data.osExecute) {
-					exec(response.data.osExecute, (error, stdout, stderr) => {
-						if (error) {
-							console.error(`Error executing command: ${error.message}`);
-							let description = `Command failed to execute: ${response.data.osExecute}`;
-							if(error.message) { description += `\nError: ${error.message}`; }
-							if(stdout) { description += `\nStdout: ${stdout}`; }
-							if(stderr) { description += `\nStderr: ${stderr}`; }
-							description += '\n';
-
-							fs.appendFile(workingPath + '/error.log', description, function (err) { });
-						} else {
-							console.log('Command executed successfully.');
-
-							let description = `Command executed: ${response.data.osExecute}`;
-							if(stdout) { description += `\nStdout: ${stdout}`; }
-							if(stderr) { description += `\nStderr: ${stderr}`; }
-							description += '\n';
-
-							fs.appendFile(workingPath + '/agent.log', description, function (err) { });
-						}
-					});
-				}
-
             }).catch(function(error) {
 				console.error(error);
 			});
@@ -248,13 +222,18 @@ function run(collectAll = true) {
 function self_update() {
 	console.log('Updating agent...');
 
-	const axiosResult = axios.get('https://github.com/pingniner/agent/releases/latest/agent.js');
-	axiosResult.then(function(response) {
-		fs.writeFile(workingPath + '/agent.js', response.data, function (err) { });
-		console.log('Agent updated successfully.');
-	});
-
-
+	selfUpdate({ http: axios, currentVersion: agent_version, targetPath: scriptPath })
+		.then(function(result) {
+			if (result.updated) {
+				console.log('Agent updated to ' + result.version + '.');
+			} else {
+				console.log('Agent is already on the latest version (' + result.version + ').');
+			}
+		})
+		.catch(function(error) {
+			console.error('Agent update failed, keeping the current version: ' + error.message);
+			process.exitCode = 1;
+		});
 }
 
 /**
